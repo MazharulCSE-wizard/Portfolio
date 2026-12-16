@@ -303,11 +303,9 @@ app.get('/api/health', (req, res) => {
 });
 
 // Start server
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`📡 Frontend URL: ${process.env.FRONTEND_URL || 'http://localhost:5173'}`);
-  console.log(`🔒 JWT Secret: ${JWT_SECRET ? '✓ Set' : '✗ Missing'}`);
-  console.log(`🔑 Admin Hash: ${ADMIN_PASSWORD_HASH ? '✓ Set' : '✗ Missing'}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
 
 export default app;
