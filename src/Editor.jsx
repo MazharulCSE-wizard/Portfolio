@@ -83,13 +83,16 @@ export default function Editor() {
     
     try {
       const token = localStorage.getItem("admin_token");
+      // Remove blank entries only when saving, not while typing
+      const clean = (list = []) => list.map(t => t.trim()).filter(Boolean);
+      const cleanTags = (items) => items.map(item => ({ ...item, tags: clean(item.tags) }));
       const portfolioData = {
-        profile,
+        profile: { ...profile, roles: clean(profile.roles) },
         skills,
-        projects,
-        research,
-        certs,
-        experience
+        projects: cleanTags(projects),
+        research: cleanTags(research),
+        certs: cleanTags(certs),
+        experience: cleanTags(experience)
       };
       
       const response = await fetch(`${API_URL}/api/portfolio`, {
@@ -236,9 +239,9 @@ function ProfileEditor({ profile, setProfile }) {
         <label>Roles (one per line)</label>
         <textarea
           value={profile.roles.join('\n')}
-          onChange={(e) => setProfile({...profile, roles: e.target.value.split('\n').filter(r => r.trim())})}
+          onChange={(e) => setProfile({...profile, roles: e.target.value.split('\n')})}
           placeholder="AI/ML Engineer&#10;NLP Enthusiast&#10;Computer Vision Builder"
-          rows="5"
+          rows={Math.max(5, profile.roles.length + 1)}
         />
       </div>
       
@@ -374,7 +377,7 @@ function ProjectsEditor({ projects, setProjects }) {
   const updateProject = (index, field, value) => {
     const newProjects = [...projects];
     if (field === "tags") {
-      newProjects[index][field] = value.split(',').map(t => t.trim()).filter(t => t);
+      newProjects[index][field] = value.split(',');
     } else {
       newProjects[index][field] = value;
     }
@@ -435,7 +438,7 @@ function ProjectsEditor({ projects, setProjects }) {
             <label>Tags (comma separated)</label>
             <input
               type="text"
-              value={project.tags.join(', ')}
+              value={project.tags.join(',')}
               onChange={(e) => updateProject(index, 'tags', e.target.value)}
               placeholder="React, Node.js, MongoDB"
             />
@@ -503,7 +506,7 @@ function ResearchEditor({ research, setResearch }) {
   const updateResearch = (index, field, value) => {
     const newResearch = [...research];
     if (field === "tags") {
-      newResearch[index][field] = value.split(',').map(t => t.trim()).filter(t => t);
+      newResearch[index][field] = value.split(',');
     } else {
       newResearch[index][field] = value;
     }
@@ -564,7 +567,7 @@ function ResearchEditor({ research, setResearch }) {
             <label>Tags (comma separated)</label>
             <input
               type="text"
-              value={item.tags.join(', ')}
+              value={item.tags.join(',')}
               onChange={(e) => updateResearch(index, 'tags', e.target.value)}
               placeholder="AI, ML, NLP"
             />
@@ -607,7 +610,7 @@ function CertsEditor({ certs, setCerts }) {
       if (field === "tags") {
         return {
           ...item,
-          tags: value.split(',').map(t => t.trim()).filter(t => t)
+          tags: value.split(',')
         };
       }
       return { ...item, [field]: value };
@@ -710,7 +713,7 @@ function CertsEditor({ certs, setCerts }) {
             <label>Tags (comma separated)</label>
             <input
               type="text"
-              value={(cert.tags || []).join(', ')}
+              value={(cert.tags || []).join(',')}
               onChange={(e) => updateCert(index, 'tags', e.target.value)}
               placeholder="ML, AI, Certification"
             />
@@ -778,7 +781,7 @@ function ExperienceEditor({ experience, setExperience }) {
   const updateExperience = (index, field, value) => {
     const newExp = [...experience];
     if (field === "tags") {
-      newExp[index][field] = value.split(',').map(t => t.trim()).filter(t => t);
+      newExp[index][field] = value.split(',');
     } else {
       newExp[index][field] = value;
     }
@@ -845,7 +848,7 @@ function ExperienceEditor({ experience, setExperience }) {
             <label>Technologies (comma separated)</label>
             <input
               type="text"
-              value={exp.tags.join(', ')}
+              value={exp.tags.join(',')}
               onChange={(e) => updateExperience(index, 'tags', e.target.value)}
               placeholder="React, Python, AWS"
             />
