@@ -2,13 +2,16 @@
 export const PROFILE={
  "name": "Mazharul Islam",
  "roles": [
-  "AI/ML Engineer",
+  "AI/ML Researcher",
+  "AI Engineer",
+  "ML Engineer",
   "NLP Enthusiast",
-  "Computer Vision Builder",
-  "Systems Programmer(C)",
-  "AI/ML Researcher"
+  "Computer Vision Enthusiast",
+  "Data Science Engineer",
+  "Systems Programmer",
+  "MERN Stack Developer"
  ],
- "bio": "I am currently at my final semester in BRAC University. Till now, my grade is CGPA 3.54 . I build end-to-end ML and NLP pipelines, and I am currently completing a thesis on US road sign detection on an embedded system.",
+ "bio": "I am constantly exploring and learning in the field of AI, ML and Data Science Engineering. I have also explored a MERN Stack, Networking, Operating System  and Compiler Design area. I am interested to build an career in these above roles.",
  "email": "nishafee.islam102@gmail.com",
  "github": "https://github.com/MazharulCSE-wizard",
  "linkedin": "https://www.linkedin.com/in/mazharulwizard",
