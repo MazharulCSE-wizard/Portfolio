@@ -18,7 +18,7 @@ const PORT = process.env.PORT || 3000;
 
 // Middleware
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
   credentials: true
 }));
 app.use(bodyParser.json({ limit: '25mb' }));
@@ -31,10 +31,10 @@ const ALLOWED_UPLOAD_EXTENSIONS = new Set([
 ]);
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 
-// JWT Secret - MUST be set in .env file
+// JWT Secret - MUST be set in .env file (or Vercel environment variables)
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
-  console.error('❌ FATAL: JWT_SECRET not set in .env file!');
+  console.error('❌ FATAL: JWT_SECRET is not set!');
   process.exit(1);
 }
 
@@ -42,9 +42,48 @@ if (!JWT_SECRET) {
 // Generate this hash by running: node server/generateHash.js
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH;
 if (!ADMIN_PASSWORD_HASH) {
-  console.error('❌ FATAL: ADMIN_PASSWORD_HASH not set in .env file!');
+  console.error('❌ FATAL: ADMIN_PASSWORD_HASH is not set!');
   console.error('Run: node server/generateHash.js to create a password hash');
   process.exit(1);
+}
+
+// Save a file to GitHub (used on Vercel, where the disk is read-only)
+async function saveToGitHub(filePath, text) {
+  const repo = process.env.GITHUB_REPO?.trim();
+  const token = process.env.GITHUB_TOKEN?.trim();
+  const branch = process.env.GITHUB_BRANCH?.trim() || 'main';
+
+  if (!repo || !token) {
+    throw new Error('GITHUB_REPO or GITHUB_TOKEN is not set');
+  }
+
+  const url = `https://api.github.com/repos/${repo}/contents/${filePath}`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'portfolio-editor'
+  };
+
+  // GitHub needs the current file's sha before it can be updated
+  const current = await fetch(`${url}?ref=${encodeURIComponent(branch)}`, { headers });
+  if (!current.ok) {
+    throw new Error(`GitHub read failed (${current.status}): ${(await current.json()).message}`);
+  }
+  const { sha } = await current.json();
+
+  const result = await fetch(url, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      message: `Update ${filePath}`,
+      content: Buffer.from(text).toString('base64'),
+      sha,
+      branch
+    })
+  });
+  if (!result.ok) {
+    throw new Error(`GitHub save failed (${result.status}): ${(await result.json()).message}`);
+  }
 }
 
 // Middleware to verify JWT token
@@ -106,76 +145,11 @@ app.get('/api/auth/verify', verifyToken, (req, res) => {
   res.json({ success: true, valid: true });
 });
 
-// Get data.js content (protected) - DEPRECATED
-app.get('/api/data', verifyToken, (req, res) => {
-  try {
-    const dataPath = path.join(__dirname, '../src/data.js');
-    const content = fs.readFileSync(dataPath, 'utf8');
-    res.json({ success: true, content });
-  } catch (error) {
-    console.error('Error reading data.js:', error);
-    res.status(500).json({ error: 'Failed to read data file' });
-  }
-});
-
-// Update data.js content (protected) - DEPRECATED
-app.post('/api/data', verifyToken, (req, res) => {
-  try {
-    const { content } = req.body;
-
-    if (!content) {
-      return res.status(400).json({ error: 'Content is required' });
-    }
-
-    // Basic validation - check if it's valid JS
-    if (!content.includes('export const PROFILE') || !content.includes('export const PROJECTS')) {
-      return res.status(400).json({ error: 'Invalid data.js format' });
-    }
-
-    const dataPath = path.join(__dirname, '../src/data.js');
-    
-    // Create backup before updating
-    const backupPath = path.join(__dirname, '../backups', `data-${Date.now()}.js`);
-    const backupDir = path.dirname(backupPath);
-    
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
-    }
-    
-    // Backup current file
-    if (fs.existsSync(dataPath)) {
-      fs.copyFileSync(dataPath, backupPath);
-    }
-
-    // Write new content
-    fs.writeFileSync(dataPath, content, 'utf8');
-
-    res.json({ 
-      success: true, 
-      message: 'Data updated successfully',
-      backup: backupPath 
-    });
-  } catch (error) {
-    console.error('Error updating data.js:', error);
-    res.status(500).json({ error: 'Failed to update data file' });
-  }
-});
-
-// Get portfolio data as JSON (protected)
+// Get portfolio data (protected)
 app.get('/api/portfolio', verifyToken, (req, res) => {
   try {
     const dataPath = path.join(__dirname, '../src/data.js');
     const content = fs.readFileSync(dataPath, 'utf8');
-    
-    // Parse the data.js file to extract values
-    const profileMatch = content.match(/export const PROFILE=\{([^}]+)\}/s);
-    const skillsMatch = content.match(/export const SKILLS=\{([^}]+)\}/s);
-    const projectsMatch = content.match(/export const PROJECTS=\[([^\]]+)\]/s);
-    const researchMatch = content.match(/export const RESEARCH=\[([^\]]+)\]/s);
-    const certsMatch = content.match(/export const CERTS=\[([^\]]+)\]/s);
-    const experienceMatch = content.match(/export const EXPERIENCE=\[([^\]]+)\]/s);
-    
-    // For now, just return the raw content - client will parse it
     res.json({ success: true, content });
   } catch (error) {
     console.error('Error reading portfolio:', error);
@@ -184,7 +158,7 @@ app.get('/api/portfolio', verifyToken, (req, res) => {
 });
 
 // Update portfolio data from JSON (protected)
-app.post('/api/portfolio', verifyToken, (req, res) => {
+app.post('/api/portfolio', verifyToken, async (req, res) => {
   try {
     const { profile, skills, projects, research, certs, experience } = req.body;
 
@@ -192,63 +166,62 @@ app.post('/api/portfolio', verifyToken, (req, res) => {
       return res.status(400).json({ error: 'Missing required data' });
     }
 
-    // Generate data.js content
-    const dataContent = `// ============ EDIT YOUR CONTENT HERE ============
-export const PROFILE={
- name:"${profile.name}",
- roles:${JSON.stringify(profile.roles)},
- bio:"${profile.bio.replace(/"/g, '\\"')}",
- email:"${profile.email}",
- github:"${profile.github}",
- linkedin:"${profile.linkedin}",
- profileImage:"${profile.profileImage}"
-};
-// skills: [name, level 1-5]
-export const SKILLS=${JSON.stringify(skills, null, 1).replace(/\n/g, '')};
-// add: {title,desc,tags:[],date,link,youtube,slides,docs}
-export const PROJECTS=${JSON.stringify(projects, null, 1)};
-export const RESEARCH=${JSON.stringify(research, null, 1)};
-export const CERTS=${JSON.stringify(certs, null, 1)};
-export const EXPERIENCE=${JSON.stringify(experience, null, 1)};
-// ================================================
-`;
+    const toExport = (name, value) =>
+      `export const ${name}=${JSON.stringify(value ?? [], null, 1)};`;
 
+    const dataContent = [
+      '// ============ EDIT YOUR CONTENT HERE ============',
+      toExport('PROFILE', profile),
+      '// skills: [name, level 1-5]',
+      toExport('SKILLS', skills),
+      '// add: {title,desc,tags:[],date,link,youtube,slides,docs}',
+      toExport('PROJECTS', projects),
+      toExport('RESEARCH', research),
+      toExport('CERTS', certs),
+      toExport('EXPERIENCE', experience),
+      '// ================================================'
+    ].join('\n') + '\n';
+
+    // On Vercel: commit to GitHub, which triggers a new deployment
+    if (process.env.VERCEL) {
+      await saveToGitHub('src/data.js', dataContent);
+      return res.json({
+        success: true,
+        message: 'Saved. The site will update after redeploying.'
+      });
+    }
+
+    // Locally: back up, then write the file
     const dataPath = path.join(__dirname, '../src/data.js');
-    
-    // Create backup before updating
-    const backupPath = path.join(__dirname, '../backups', `data-${Date.now()}.js`);
-    const backupDir = path.dirname(backupPath);
-    
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
-    }
-    
-    // Backup current file
+    const backupDir = path.join(__dirname, '../backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+
     if (fs.existsSync(dataPath)) {
-      fs.copyFileSync(dataPath, backupPath);
+      fs.copyFileSync(dataPath, path.join(backupDir, `data-${Date.now()}.js`));
     }
 
-    // Write new content
     fs.writeFileSync(dataPath, dataContent, 'utf8');
-
-    res.json({ 
-      success: true, 
-      message: 'Portfolio updated successfully',
-      backup: backupPath 
-    });
+    res.json({ success: true, message: 'Portfolio updated successfully' });
   } catch (error) {
     console.error('Error updating portfolio:', error);
-    res.status(500).json({ error: 'Failed to update portfolio data' });
+    res.status(500).json({ error: error.message });
   }
 });
 
 // Upload certificate file (image, PDF, or document) (protected)
+// Note: works locally only. Vercel's disk is read-only.
 app.post('/api/upload', verifyToken, (req, res) => {
   try {
     const { filename, data } = req.body || {};
 
     if (!filename || typeof filename !== 'string' || !data || typeof data !== 'string') {
       return res.status(400).json({ error: 'Filename and file data are required' });
+    }
+
+    if (process.env.VERCEL) {
+      return res.status(501).json({
+        error: 'Upload is not supported on the live site. Upload locally or paste a file URL.'
+      });
     }
 
     const ext = path.extname(filename).toLowerCase();
@@ -274,10 +247,7 @@ app.post('/api/upload', verifyToken, (req, res) => {
     const storedName = `${Date.now()}-${safeBase}${ext}`;
     const uploadDir = path.join(__dirname, '../public/uploads/certificates');
 
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-
+    fs.mkdirSync(uploadDir, { recursive: true });
     fs.writeFileSync(path.join(uploadDir, storedName), buffer);
 
     res.json({
@@ -302,10 +272,9 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// Start server
+// Start server (local only; Vercel uses the exported app)
 if (!process.env.VERCEL) {
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 }
-
 
 export default app;
