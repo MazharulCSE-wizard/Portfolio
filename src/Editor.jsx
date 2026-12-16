@@ -4,7 +4,7 @@ import CustomCursor from "./CustomCursor.jsx";
 import CertificateMedia from "./CertificateMedia.jsx";
 import { PROFILE, SKILLS, PROJECTS, RESEARCH, CERTS, EXPERIENCE } from "./data";
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+const API_URL = import.meta.env.DEV ? 'http://localhost:3000' : '';
 
 export default function Editor() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
